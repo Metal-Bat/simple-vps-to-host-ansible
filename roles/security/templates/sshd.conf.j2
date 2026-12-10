@@ -1,0 +1,19 @@
+# Managed by Ansible. Migrate ports in two separate runs.
+Port {{ ssh_port }}
+{% if ssh_transition_port is not none and ssh_transition_port | int != ssh_port | int %}
+Port {{ ssh_transition_port }}
+{% endif %}
+PubkeyAuthentication yes
+AuthenticationMethods publickey
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitEmptyPasswords no
+PermitRootLogin {{ 'prohibit-password' if ssh_permit_root_login | bool else 'no' }}
+PermitUserEnvironment no
+X11Forwarding no
+AllowAgentForwarding no
+AllowTcpForwarding local
+GatewayPorts no
+MaxAuthTries 3
+LoginGraceTime 30
+MaxStartups 10:30:30

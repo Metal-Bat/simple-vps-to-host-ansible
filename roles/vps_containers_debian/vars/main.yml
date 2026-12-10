@@ -1,0 +1,8 @@
+---
+vps_containers_debian_k3s_architectures:
+  x86_64:
+    binary: k3s
+    checksum: amd64
+  aarch64:
+    binary: k3s-arm64
+    checksum: arm64

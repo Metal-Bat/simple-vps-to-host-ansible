@@ -1,0 +1,42 @@
+---
+- name: Run the enabled read-only probes
+  ansible.builtin.command:
+    argv: >-
+      {{ ['systemctl', 'show', '--property=ActiveState', '--property=UnitFileState', vps_platform_debian_probe.unit]
+         if vps_platform_debian_probe.unit is defined else vps_platform_debian_probe.argv }}
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  register: vps_platform_debian_probe_results
+  loop: '{{ vps_platform_debian_probes }}'
+  loop_control:
+    loop_var: vps_platform_debian_probe
+    label: '{{ vps_platform_debian_probe.name }}'
+  when: vps_platform_debian_probe.enabled | default(true) | bool
+
+- name: Record probes that failed or returned an unexpected state
+  ansible.builtin.set_fact:
+    vps_platform_debian_verification_failures: >-
+      {{ vps_platform_debian_verification_failures + [vps_platform_debian_failure] }}
+  vars:
+    vps_platform_debian_probe: '{{ item.vps_platform_debian_probe }}'
+    vps_platform_debian_unit: '{{ vps_platform_debian_probe.unit | default("") }}'
+    vps_platform_debian_expected_lines: >-
+      {{ vps_platform_debian_probe.expected_lines |
+         default(['ActiveState=active', 'UnitFileState=enabled'] if vps_platform_debian_unit.endswith('.timer')
+                 else (['ActiveState=active'] if vps_platform_debian_unit else [])) }}
+    vps_platform_debian_missing_lines: >-
+      {{ vps_platform_debian_expected_lines | difference(item.stdout_lines | default([])) | sort }}
+    vps_platform_debian_failure: >-
+      {{ vps_platform_debian_probe.name }} —
+      {% if item.rc | default(1) != 0 -%}
+      {{ item.stderr | default('', true) | trim | default('command exited with status ' ~ (item.rc | default(1)), true) }}
+      {%- else -%}
+      expected {{ vps_platform_debian_missing_lines | join(', ') }}.
+      {%- endif %}
+  loop: '{{ vps_platform_debian_probe_results.results }}'
+  loop_control:
+    label: '{{ vps_platform_debian_probe.name }}'
+  when:
+    - not (item.skipped | default(false))
+    - item.rc | default(1) != 0 or vps_platform_debian_missing_lines | length > 0

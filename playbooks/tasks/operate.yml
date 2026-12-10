@@ -1,0 +1,25 @@
+---
+- name: Select the platform for this operation
+  vars:
+    vps_platform_distribution: '{{ vps_distribution | default("Debian") | lower }}'
+    vps_platform_release: '{{ vps_distribution_major_version | default("13") | string }}'
+  block:
+    - name: Validate platform settings in inventory
+      ansible.builtin.assert:
+        that:
+          - vps_platform_distribution is match('^[a-z][a-z0-9_]*$')
+          - vps_platform_release is match('^[0-9]+$')
+        fail_msg: Set a valid vps_distribution and vps_distribution_major_version in hosts.
+
+    - name: Confirm the selected host has a real address
+      ansible.builtin.assert:
+        that:
+          - ansible_host is defined
+          - ansible_host | length > 0
+          - ansible_host is not match('^(192[.]0[.]2[.]|198[.]51[.]100[.]|203[.]0[.]113[.])')
+        fail_msg: Set a real ansible_host in hosts before connecting.
+      when: vps_platform_operation != 'validate'
+
+    - name: Load the selected platform role
+      ansible.builtin.include_role:
+        name: 'vps_platform_{{ vps_platform_distribution }}'

@@ -1,0 +1,91 @@
+---
+- name: Install maintenance and security audit tools
+  ansible.builtin.apt:
+    name: [sudo, needrestart, lynis, restic, logrotate, chrony, ca-certificates, python3, util-linux]
+    state: present
+    install_recommends: false
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Install interactive administration tools
+  ansible.builtin.apt:
+    name: '{{ vps_admin_packages }}'
+    state: present
+    install_recommends: false
+  when: vps_admin_tools_enabled | bool
+
+- name: Read current timezone
+  ansible.builtin.command: timedatectl show --property=Timezone --value
+  register: vps_baseline_current_timezone
+  check_mode: false
+  changed_when: false
+
+- name: Set the server timezone
+  ansible.builtin.command:
+    argv: [timedatectl, set-timezone, '{{ vps_timezone }}']
+  when: vps_baseline_current_timezone.stdout != vps_timezone
+  changed_when: true
+
+- name: Enable clock synchronization
+  ansible.builtin.systemd:
+    name: chrony
+    state: started
+    enabled: true
+
+- name: Configure needrestart to report rather than automatically restart services
+  ansible.builtin.copy:
+    dest: /etc/needrestart/conf.d/99-vps-maintenance.conf
+    content: |
+      $nrconf{restart} = 'l';
+    owner: root
+    group: root
+    mode: '0644'
+
+- name: Check whether the package installed a Lynis timer # noqa: command-instead-of-module
+  ansible.builtin.command: systemctl list-unit-files lynis.timer --no-legend --no-pager
+  register: vps_baseline_lynis_timer
+  changed_when: false
+  check_mode: false
+
+- name: Disable the distribution Lynis timer to avoid duplicate audits
+  ansible.builtin.systemd:
+    name: lynis.timer
+    enabled: false
+    state: stopped
+  when: "'lynis.timer' in vps_baseline_lynis_timer.stdout"
+
+- name: Enable log rotation
+  ansible.builtin.systemd:
+    name: logrotate.timer
+    enabled: true
+    state: started
+
+- name: Install optional disk diagnostic package (no daemon required)
+  ansible.builtin.apt:
+    name: smartmontools
+    state: present
+    install_recommends: false
+    policy_rc_d: 101
+  when: vps_smartmontools_enabled | bool
+
+- name: Keep optional SMART tooling on demand
+  ansible.builtin.systemd:
+    name: smartmontools.service
+    enabled: false
+    state: stopped
+  when: vps_smartmontools_enabled | bool
+
+- name: Enable periodic SSD trim only when explicitly selected
+  ansible.builtin.systemd:
+    name: fstrim.timer
+    enabled: true
+    state: started
+  when: vps_fstrim_enabled | bool
+
+- name: Configure optional bounded Linux auditing
+  ansible.builtin.include_tasks: auditd.yml
+  when: vps_auditd_enabled | bool
+
+- name: Provision optional named administrator before SSH migration
+  ansible.builtin.include_tasks: administrator.yml
+  when: vps_admin_user | length > 0

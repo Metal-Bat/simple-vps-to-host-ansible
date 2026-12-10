@@ -1,0 +1,111 @@
+---
+- name: Validate the configured repository location
+  ansible.builtin.assert:
+    that:
+      - vps_maintenance_setup_repository is string
+      - vps_maintenance_setup_repository | trim | length > 0
+      - vps_maintenance_setup_repository == (vps_maintenance_setup_repository | trim)
+    fail_msg: Set vps_backup_repository in hosts to a Restic path or URL without leading or trailing whitespace.
+    quiet: true
+
+- name: Require a Restic encryption password
+  ansible.builtin.assert:
+    that:
+      - vps_backup_setup_password | default('') | trim | length > 0
+      - vps_backup_setup_password == (vps_backup_setup_password | trim)
+    fail_msg: Run backup-setup.yml interactively and provide the Restic password without leading or trailing whitespace.
+    quiet: true
+
+- name: Check for previously configured Restic files
+  ansible.builtin.stat:
+    path: '{{ vps_backup_config_dir }}/{{ item }}'
+    follow: false
+  loop: [repository, password]
+  register: vps_maintenance_setup_files
+  no_log: true
+
+- name: Protect previously configured Restic files
+  block:
+    - name: Ensure existing Restic files match the requested configuration
+      ansible.builtin.assert:
+        that:
+          - not item.stat.exists or (item.stat.isreg and item.stat.uid == 0 and item.stat.mode == '0600'
+            and item.stat.checksum in [setup_value | hash('sha1'), (setup_value ~ '\n') | hash('sha1')])
+        quiet: true
+      vars:
+        setup_value: '{{ vps_maintenance_setup_repository if item.item == "repository" else vps_backup_setup_password }}'
+      loop: '{{ vps_maintenance_setup_files.results }}'
+      no_log: true
+  rescue:
+    - name: Report why Restic setup cannot continue
+      ansible.builtin.fail:
+        msg: An existing Restic file is insecure or differs from the supplied configuration.
+
+- name: Ensure Restic is installed
+  ansible.builtin.apt:
+    name: restic
+    state: present
+
+- name: Check and initialize the Restic repository
+  when: not ansible_check_mode
+  vars:
+    restic_setup_command: >-
+      /usr/bin/timeout 60 /usr/bin/restic
+      --repository-file {{ (vps_maintenance_setup_dir.path ~ '/repository') | quote }}
+      --password-file {{ (vps_maintenance_setup_dir.path ~ '/password') | quote }}
+  block:
+    - name: Create a private directory for testing the Restic configuration
+      ansible.builtin.tempfile:
+        path: '{{ vps_backup_config_dir }}'
+        state: directory
+        prefix: .setup-
+      register: vps_maintenance_setup_dir
+
+    - name: Stage the Restic configuration files
+      ansible.builtin.copy:
+        dest: '{{ vps_maintenance_setup_dir.path }}/{{ item.name }}'
+        content: "{{ item.value ~ '\n' }}"
+        mode: '0600'
+      loop:
+        - name: repository
+          value: '{{ vps_maintenance_setup_repository }}'
+        - name: password
+          value: '{{ vps_backup_setup_password }}'
+      no_log: true
+
+    - name: Check whether the repository is initialized and accessible
+      ansible.builtin.command: '{{ restic_setup_command }} cat config'
+      register: vps_maintenance_setup_probe
+      changed_when: false
+      failed_when: false
+      no_log: true
+
+    - name: Require a valid repository location and credentials
+      ansible.builtin.assert:
+        that: vps_maintenance_setup_probe.rc | default(-1) in [0, 10]
+        fail_msg: Restic could not open the repository. Check the location, encryption password, and backend access.
+        quiet: true
+
+    - name: Initialize a missing Restic repository
+      ansible.builtin.command: '{{ restic_setup_command }} init'
+      changed_when: true
+      no_log: true
+      when: vps_maintenance_setup_probe.rc == 10
+
+    - name: Install the repository location and encryption password
+      ansible.builtin.copy:
+        src: '{{ vps_maintenance_setup_dir.path }}/{{ item }}'
+        dest: '{{ vps_backup_config_dir }}/{{ item }}'
+        owner: root
+        group: root
+        mode: '0600'
+        force: false
+        remote_src: true
+      loop: [repository, password]
+      no_log: true
+  always:
+    - name: Remove the staged Restic configuration
+      ansible.builtin.file:
+        path: '{{ vps_maintenance_setup_dir.path }}'
+        state: absent
+      when: vps_maintenance_setup_dir.path is defined

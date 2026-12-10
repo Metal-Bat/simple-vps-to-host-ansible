@@ -1,0 +1,47 @@
+# Only replace this project's table. Leave other nftables tables intact.
+add table inet vps_host
+flush table inet vps_host
+table inet vps_host {
+  chain input {
+    type filter hook input priority filter; policy drop;
+    iifname "lo" accept
+    ct state established,related accept
+    ct state invalid drop
+    meta l4proto { icmp, ipv6-icmp } accept
+    udp sport 67 udp dport 68 accept
+    udp sport 547 udp dport 546 accept
+{% if vps_k3s_enabled | default(false) | bool %}
+    # Local pods need the Kubernetes API and kubelet. Keep them private to the CNI bridge.
+    iifname "cni0" tcp dport { 6443, 10250 } accept
+{% endif %}
+{% if ssh_allowed_cidr %}
+    ip saddr {{ ssh_allowed_cidr }} tcp dport { {{ host_firewall_ssh_ports | join(', ') }} } accept
+{% endif %}
+{% if ssh_allowed_ipv6_cidr %}
+    ip6 saddr {{ ssh_allowed_ipv6_cidr }} tcp dport { {{ host_firewall_ssh_ports | join(', ') }} } accept
+{% endif %}
+{% if firewall_tcp_ports %}
+    tcp dport { {{ firewall_tcp_ports | join(', ') }} } accept
+{% endif %}
+    counter drop
+  }
+
+  chain forward {
+    type filter hook forward priority filter; policy drop;
+{% if (vps_docker_enabled | default(false) | bool) or (vps_k3s_enabled | default(false) | bool) %}
+    ct state established,related accept
+    ct state invalid drop
+{% if vps_docker_enabled | default(false) | bool %}
+    iifname "docker0" accept
+    iifname "br-*" accept
+{% endif %}
+{% if vps_k3s_enabled | default(false) | bool %}
+    iifname "cni0" accept
+{% endif %}
+{% if firewall_tcp_ports %}
+    # Permit explicitly published container ports after Docker or K3s DNAT.
+    meta l4proto tcp ct status dnat ct original proto-dst { {{ firewall_tcp_ports | join(', ') }} } accept
+{% endif %}
+{% endif %}
+  }
+}

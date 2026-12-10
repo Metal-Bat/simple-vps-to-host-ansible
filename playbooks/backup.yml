@@ -1,0 +1,10 @@
+---
+- name: Run the configured VPS backup
+  hosts: vps
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Run the backup operation for the selected platform
+      ansible.builtin.import_tasks: tasks/operate.yml
+      vars:
+        vps_platform_operation: backup

@@ -1,0 +1,130 @@
+---
+- name: Create private maintenance directories
+  ansible.builtin.file:
+    path: '{{ item }}'
+    state: directory
+    owner: root
+    group: root
+    mode: '0700'
+  loop:
+    - /var/lib/vps-maintenance
+    - '{{ vps_backup_config_dir }}'
+
+- name: Provision the requested Restic repository
+  ansible.builtin.include_tasks: backup-setup.yml
+  vars:
+    vps_maintenance_setup_repository: '{{ vps_backup_repository | default("/var/backups/restic") }}'
+  when: vps_backup_setup_requested | default(false) | bool
+
+- name: Verify Restic credentials before enabling scheduled backups
+  ansible.builtin.include_tasks: backup.yml
+  when: vps_maintenance_enabled | bool and vps_backup_enabled | bool
+
+- name: Validate retention counts before enabling snapshot deletion
+  ansible.builtin.assert:
+    that: item is integer and item >= 0
+    fail_msg: Restic retention counts must be non-negative integers.
+  loop:
+    - '{{ vps_backup_keep_daily | default(7) }}'
+    - '{{ vps_backup_keep_weekly | default(4) }}'
+    - '{{ vps_backup_keep_monthly | default(6) }}'
+  when: vps_backup_retention_enabled | default(false) | bool
+
+- name: Validate the optional Restic host identifier
+  ansible.builtin.assert:
+    that: vps_backup_host_id is match('^[a-zA-Z0-9][a-zA-Z0-9._-]*$')
+    fail_msg: Use a unique hostname-style value for vps_backup_host_id.
+  when: vps_backup_host_id is defined
+
+- name: Define low-priority maintenance jobs
+  ansible.builtin.set_fact:
+    vps_maintenance_jobs:
+      - name: health
+        description: Host resource and reboot checks
+        commands:
+          - /usr/bin/uptime
+          - /usr/bin/free -m
+          - /usr/bin/df -hP
+          - /usr/bin/df -iP
+          - "/usr/bin/find /run -maxdepth 1 -name reboot-required -printf 'WARNING: reboot required\\n'"
+        enabled: '{{ vps_health_enabled | bool }}'
+        interval: '{{ vps_health_interval }}'
+        timeout: 60s
+      - name: audit
+        description: Lynis security audit
+        commands:
+          - /usr/sbin/lynis audit system --quick --no-colors
+        enabled: '{{ vps_audit_enabled | bool }}'
+        calendar: '{{ vps_audit_calendar }}'
+        timeout: 20min
+      - name: backup
+        description: Encrypted Restic backup
+        commands:
+          - >-
+            {{ vps_maintenance_restic_command }} backup --host {{ vps_maintenance_backup_host }} --tag vps-config
+            --exclude {{ vps_backup_config_dir }} /etc
+        record_success: true
+        enabled: '{{ vps_backup_enabled | bool }}'
+        calendar: '{{ vps_backup_calendar }}'
+        timeout: 90min
+      - name: backup-check
+        description: Restic repository metadata check
+        commands:
+          - '{{ vps_maintenance_restic_command }} check'
+        enabled: '{{ vps_backup_enabled | bool }}'
+        calendar: '{{ vps_backup_check_calendar }}'
+        timeout: 60min
+      - name: backup-retention
+        description: Expire old configuration backups for this VPS
+        commands:
+          - >-
+            {{ vps_maintenance_restic_command }} forget --host {{ vps_maintenance_backup_host }} --tag vps-config --path /etc
+            --keep-last 1 --keep-daily {{ vps_backup_keep_daily | default(7) }}
+            --keep-weekly {{ vps_backup_keep_weekly | default(4) }} --keep-monthly {{ vps_backup_keep_monthly | default(6) }} --prune
+        require_successful_backup: true
+        enabled: '{{ vps_backup_enabled | bool and vps_backup_retention_enabled | default(false) | bool }}'
+        calendar: '{{ vps_backup_retention_calendar | default("Sun *-*-* 07:15:00") }}'
+        timeout: 120min
+  vars:
+    vps_maintenance_backup_host: '{{ vps_backup_host_id | default("%H") }}'
+    vps_maintenance_restic_command: >-
+      /usr/bin/flock -n /run/vps-restic.lock /usr/bin/restic
+      --repository-file {{ vps_backup_config_dir }}/repository
+      --password-file {{ vps_backup_config_dir }}/password
+
+- name: Install oneshot service units
+  ansible.builtin.template:
+    src: job.service.j2
+    dest: '/etc/systemd/system/vps-{{ item.name }}.service'
+    owner: root
+    group: root
+    mode: '0644'
+  loop: '{{ vps_maintenance_jobs }}'
+
+- name: Install maintenance timers
+  ansible.builtin.template:
+    src: job.timer.j2
+    dest: '/etc/systemd/system/vps-{{ item.name }}.timer'
+    owner: root
+    group: root
+    mode: '0644'
+  loop: '{{ vps_maintenance_jobs }}'
+  register: vps_maintenance_timers
+
+- name: Validate installed systemd service and timer units
+  ansible.builtin.command: 'systemd-analyze verify /etc/systemd/system/vps-{{ item.name }}.service /etc/systemd/system/vps-{{ item.name }}.timer'
+  changed_when: false
+  loop: '{{ vps_maintenance_jobs }}'
+
+- name: Activate or disable each maintenance timer
+  ansible.builtin.systemd:
+    name: 'vps-{{ job.name }}.timer'
+    daemon_reload: true
+    enabled: '{{ job_enabled }}'
+    state: "{{ ('restarted' if item.changed else 'started') if job_enabled else 'stopped' }}"
+  vars:
+    job: '{{ item.item }}'
+    job_enabled: '{{ vps_maintenance_enabled | bool and job.enabled | bool }}'
+  loop: '{{ vps_maintenance_timers.results }}'
+  loop_control:
+    label: '{{ job.name }}'

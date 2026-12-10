@@ -1,0 +1,15 @@
+---
+- name: Check the target before applying changes
+  ansible.builtin.import_playbook: preflight.yml
+
+- name: Configure host tools and maintenance
+  hosts: vps
+  become: true
+  gather_facts: false
+  serial: 1
+  tasks:
+    - name: Apply baseline tools and maintenance for the selected platform
+      ansible.builtin.import_tasks: tasks/operate.yml
+      vars:
+        vps_platform_operation: configure
+        vps_components: [baseline, maintenance]

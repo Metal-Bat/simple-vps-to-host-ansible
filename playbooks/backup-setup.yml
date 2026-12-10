@@ -1,0 +1,29 @@
+---
+- name: Provision Restic and enable VPS backup timers
+  hosts: vps
+  become: true
+  gather_facts: false
+  serial: 1
+  any_errors_fatal: true
+  vars_prompt:
+    - name: vps_backup_setup_password
+      prompt: Restic repository encryption password
+      private: true
+      confirm: true
+  tasks:
+    - name: Require enabled maintenance and backups
+      ansible.builtin.assert:
+        that:
+          - vps_maintenance_enabled | bool
+          - vps_backup_enabled | bool
+        fail_msg: Enable vps_maintenance_enabled and vps_backup_enabled in hosts before setting up Restic.
+
+    - name: Provision the repository and configure maintenance
+      ansible.builtin.import_tasks: tasks/operate.yml
+      vars:
+        vps_platform_operation: configure
+        vps_components: [maintenance]
+        vps_backup_setup_requested: true
+
+- name: Take the first VPS backup
+  ansible.builtin.import_playbook: backup.yml

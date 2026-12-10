@@ -1,0 +1,11 @@
+---
+- name: Require an enabled backup configuration
+  ansible.builtin.assert:
+    that:
+      - vps_backup_enabled | bool
+    fail_msg: Configure Restic and apply playbooks/maintenance.yml before taking a backup.
+
+- name: Start the backup service and wait for it to finish
+  ansible.builtin.systemd:
+    name: vps-backup.service
+    state: started

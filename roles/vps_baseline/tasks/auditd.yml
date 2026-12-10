@@ -1,0 +1,43 @@
+---
+- name: Install optional audit daemon
+  ansible.builtin.apt:
+    name: auditd
+    state: present
+    install_recommends: false
+
+- name: Bound audit logs without halting the VPS on low disk
+  ansible.builtin.lineinfile:
+    path: /etc/audit/auditd.conf
+    regexp: '^\s*{{ item.key }}\s*='
+    line: '{{ item.key }} = {{ item.value }}'
+  loop:
+    - {key: max_log_file, value: '16'}
+    - {key: num_logs, value: '4'}
+    - {key: max_log_file_action, value: ROTATE}
+    - {key: space_left_action, value: SYSLOG}
+    - {key: admin_space_left_action, value: SYSLOG}
+    - {key: disk_full_action, value: SYSLOG}
+    - {key: disk_error_action, value: SYSLOG}
+  notify: Reload audit daemon configuration
+
+- name: Install focused identity and SSH configuration audit watches
+  ansible.builtin.copy:
+    dest: /etc/audit/rules.d/60-vps-identity.rules
+    mode: '0640'
+    content: |
+      -w /etc/passwd -p wa -k vps_identity
+      -w /etc/group -p wa -k vps_identity
+      -w /etc/shadow -p wa -k vps_identity
+      -w /etc/sudoers -p wa -k vps_privilege
+      -w /etc/sudoers.d/ -p wa -k vps_privilege
+      -w /etc/ssh/ -p wa -k vps_ssh
+  notify: Load kernel audit rules
+
+- name: Enable audit daemon
+  ansible.builtin.systemd:
+    name: auditd
+    enabled: true
+    state: started
+
+- name: Apply pending audit daemon and rule changes
+  ansible.builtin.meta: flush_handlers

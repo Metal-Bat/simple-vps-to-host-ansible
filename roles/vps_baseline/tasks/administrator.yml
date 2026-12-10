@@ -1,0 +1,55 @@
+---
+- name: Validate administrator inputs
+  ansible.builtin.assert:
+    that:
+      - vps_admin_user is match('^[a-z_][a-z0-9_-]{0,30}$')
+      - vps_admin_user != 'root'
+      - vps_admin_public_key_file | length > 0
+      - vps_baseline_admin_pubkey is match(vps_baseline_public_key_pattern)
+    fail_msg: Supply a valid public key file on the control machine, never a private key.
+  vars:
+    vps_baseline_admin_pubkey: "{{ lookup('ansible.builtin.file', vps_admin_public_key_file) | trim }}"
+    vps_baseline_public_key_pattern: >-
+      {{ '^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|' ~
+         'sk-ssh-ed25519@openssh.com|sk-ecdsa-sha2-nistp256@openssh.com) [A-Za-z0-9+/=]+( .*)?$' }}
+
+- name: Create key-only administrator
+  ansible.builtin.user:
+    name: '{{ vps_admin_user }}'
+    shell: /bin/bash
+    create_home: true
+    password_lock: true
+    groups: sudo
+    append: true
+  register: vps_baseline_admin_account
+
+- name: Create private SSH configuration directory
+  ansible.builtin.file:
+    path: '{{ vps_baseline_admin_account.home }}/.ssh'
+    state: directory
+    owner: '{{ vps_admin_user }}'
+    group: '{{ vps_baseline_admin_account.group }}'
+    mode: '0700'
+
+- name: Preserve existing authorized keys and add the supplied key
+  ansible.builtin.lineinfile:
+    path: '{{ vps_baseline_admin_account.home }}/.ssh/authorized_keys'
+    line: "{{ lookup('ansible.builtin.file', vps_admin_public_key_file) | trim }}"
+    create: true
+    owner: '{{ vps_admin_user }}'
+    group: '{{ vps_baseline_admin_account.group }}'
+    mode: '0600'
+
+- name: Grant explicit sudo access for key-authenticated Ansible administrator
+  ansible.builtin.copy:
+    dest: /etc/sudoers.d/90-vps-admin
+    content: |
+      {{ vps_admin_user }} ALL=(ALL:ALL) NOPASSWD: ALL
+    owner: root
+    group: root
+    mode: '0440'
+    validate: /usr/sbin/visudo -cf %s
+
+- name: Keep existing SSH access until the operator verifies new login
+  ansible.builtin.debug:
+    msg: 'Test ssh as {{ vps_admin_user }} and sudo -n true in a separate connection. Only then change ansible_user and disable root SSH.'

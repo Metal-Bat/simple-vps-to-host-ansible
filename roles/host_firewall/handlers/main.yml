@@ -1,0 +1,5 @@
+---
+- name: Reload VPS firewall
+  ansible.builtin.systemd:
+    name: vps-host-firewall
+    state: reloaded

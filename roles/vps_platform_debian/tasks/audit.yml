@@ -1,0 +1,8 @@
+---
+- name: Run the installed low-priority audit service
+  ansible.builtin.systemd:
+    name: vps-audit.service
+    state: started
+- name: Report where to inspect detailed findings
+  ansible.builtin.debug:
+    msg: 'Inspect journalctl -u vps-audit.service and /var/log/lynis-report.dat on the server. Review findings; do not blindly apply them.'

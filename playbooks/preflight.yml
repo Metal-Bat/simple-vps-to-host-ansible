@@ -1,0 +1,12 @@
+---
+- name: Check the target VPS before making changes
+  hosts: vps
+  gather_facts: false
+  any_errors_fatal: true
+  tasks:
+    - name: Validate the effective security policy
+      ansible.builtin.import_tasks: tasks/validate-policy.yml
+    - name: Verify the selected platform and its prerequisites
+      ansible.builtin.import_tasks: tasks/operate.yml
+      vars:
+        vps_platform_operation: preflight

@@ -1,0 +1,12 @@
+---
+- name: Check inventory settings on the controller
+  hosts: vps
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Validate the inventory security settings
+      ansible.builtin.import_tasks: ../playbooks/tasks/validate-policy.yml
+    - name: Validate the selected platform without connecting to a VPS
+      ansible.builtin.import_tasks: ../playbooks/tasks/operate.yml
+      vars:
+        vps_platform_operation: validate

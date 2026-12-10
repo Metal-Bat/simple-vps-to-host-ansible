@@ -1,0 +1,28 @@
+[Unit]
+Description=VPS {{ item.description }}
+After=network-online.target
+{% if item.require_successful_backup | default(false) %}
+ConditionPathExists=/var/lib/vps-maintenance/last-backup-success
+{% endif %}
+
+[Service]
+Type=oneshot
+User=root
+{% if item.name in ['backup', 'backup-check', 'backup-retention'] %}
+Environment=GOMAXPROCS=1 GOGC=50
+{% endif %}
+{% for command in item.commands %}
+ExecStart={{ command }}
+{% endfor %}
+{% if item.record_success | default(false) %}
+ExecStartPost=/usr/bin/touch /var/lib/vps-maintenance/last-backup-success
+{% endif %}
+Nice=10
+IOSchedulingClass=idle
+CPUQuota=50%
+TimeoutStartSec={{ item.timeout }}
+UMask=0077
+NoNewPrivileges=yes
+{% if item.name != 'audit' %}
+PrivateTmp=yes
+{% endif %}

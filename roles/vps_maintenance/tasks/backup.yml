@@ -1,0 +1,27 @@
+---
+- name: Check root-only backup configuration files
+  ansible.builtin.stat:
+    path: '{{ vps_backup_config_dir }}/{{ item }}'
+    follow: false
+  loop: [repository, password]
+  register: vps_maintenance_backup_files
+  no_log: true
+
+- name: Require existing secure restic configuration
+  ansible.builtin.assert:
+    that:
+      - item.stat.exists
+      - item.stat.isreg
+      - item.stat.uid == 0
+      - item.stat.mode == '0600'
+    fail_msg: Create root-owned mode-0600 repository and password files as documented before enabling backups.
+  loop: '{{ vps_maintenance_backup_files.results }}'
+  no_log: true
+
+- name: Confirm initialized backup repository is accessible without prompting
+  ansible.builtin.command: /usr/bin/timeout 60 /usr/bin/restic snapshots --latest 1
+  environment:
+    RESTIC_REPOSITORY_FILE: '{{ vps_backup_config_dir }}/repository'
+    RESTIC_PASSWORD_FILE: '{{ vps_backup_config_dir }}/password'
+  changed_when: false
+  no_log: true

@@ -1,0 +1,27 @@
+---
+- name: Require a release supported by the Debian platform role
+  ansible.builtin.assert:
+    that: vps_platform_release == '13'
+    fail_msg: The Debian platform role supports release 13. Check vps_distribution_major_version in hosts.
+
+- name: Inspect the target before running Debian tasks
+  ansible.builtin.import_tasks: inspect.yml
+  when: >-
+    vps_platform_operation == 'preflight' or
+    (vps_platform_operation not in ['validate', 'prepare'] and ansible_facts.distribution is not defined)
+
+- name: Verify the running platform matches inventory
+  ansible.builtin.assert:
+    that:
+      - ansible_facts.distribution | lower == vps_platform_distribution
+      - ansible_facts.distribution_major_version | string == vps_platform_release
+      - ansible_facts.service_mgr == 'systemd'
+    fail_msg: >-
+      Inventory requests Debian {{ vps_platform_release }} with systemd.
+      The host reports {{ ansible_facts.distribution }} {{ ansible_facts.distribution_major_version }}
+      with {{ ansible_facts.service_mgr }}. Correct the host or its inventory settings.
+  when: vps_platform_operation not in ['validate', 'prepare']
+
+- name: Run the requested Debian operation
+  ansible.builtin.include_tasks: '{{ vps_platform_operation }}.yml'
+  when: vps_platform_operation not in ['validate', 'preflight']

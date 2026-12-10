@@ -1,0 +1,80 @@
+---
+- name: Enable AppArmor service
+  ansible.builtin.systemd:
+    name: apparmor
+    enabled: true
+    state: started
+
+- name: Check AppArmor kernel support
+  ansible.builtin.command: aa-enabled
+  changed_when: false
+  register: security_apparmor_status
+  failed_when: false
+- name: Report unavailable AppArmor enforcement
+  ansible.builtin.debug:
+    msg: AppArmor is not enabled in the running kernel; check provider/kernel configuration.
+  when: security_apparmor_status.rc != 0
+
+- name: Configure Debian security-only unattended updates
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/99-vps-security-updates
+    mode: '0644'
+    content: |
+      APT::Periodic::Update-Package-Lists "1";
+      APT::Periodic::Unattended-Upgrade "{{ '1' if security_updates_enabled | bool else '0' }}";
+      #clear Unattended-Upgrade::Origins-Pattern;
+      #clear Unattended-Upgrade::Allowed-Origins;
+      Unattended-Upgrade::Origins-Pattern {
+        "origin=Debian,codename=${distro_codename}-security,label=Debian-Security";
+      };
+      Unattended-Upgrade::Automatic-Reboot "false";
+      Unattended-Upgrade::Remove-Unused-Dependencies "false";
+- name: Enable apt update timers
+  ansible.builtin.systemd:
+    name: '{{ item }}'
+    enabled: true
+    state: started
+  loop: [apt-daily.timer, apt-daily-upgrade.timer]
+  when: security_updates_enabled | bool
+
+- name: Install host hardening parameters
+  ansible.builtin.copy:
+    dest: /etc/sysctl.d/91-vps-security.conf
+    mode: '0644'
+    content: |
+      kernel.dmesg_restrict = 1
+      kernel.kptr_restrict = 2
+      fs.protected_hardlinks = 1
+      fs.protected_symlinks = 1
+      fs.protected_fifos = 2
+      fs.protected_regular = 2
+      net.ipv4.conf.all.accept_redirects = 0
+      net.ipv4.conf.default.accept_redirects = 0
+      net.ipv6.conf.all.accept_redirects = 0
+      net.ipv6.conf.default.accept_redirects = 0
+      net.ipv4.tcp_syncookies = 1
+- name: Apply security kernel parameters
+  ansible.builtin.command: sysctl -p /etc/sysctl.d/91-vps-security.conf
+  changed_when: false
+
+- name: Bound persistent journal usage
+  ansible.builtin.file:
+    path: /etc/systemd/journald.conf.d
+    state: directory
+    mode: '0755'
+- name: Configure journald retention
+  ansible.builtin.copy:
+    dest: /etc/systemd/journald.conf.d/90-vps-security.conf
+    mode: '0644'
+    content: |
+      [Journal]
+      Storage=persistent
+      SystemMaxUse=128M
+      RuntimeMaxUse=32M
+      MaxRetentionSec=7day
+      RateLimitIntervalSec=30s
+      RateLimitBurst=1000
+  notify: Restart the system journal
+
+- name: Apply pending journal configuration
+  ansible.builtin.meta: flush_handlers

@@ -1,0 +1,29 @@
+---
+- name: Install the Debian Docker Engine, CLI, and Compose packages
+  ansible.builtin.apt:
+    name: [docker.io, docker-cli, docker-compose]
+    state: present
+    fail_on_autoremove: true
+    install_recommends: false
+    policy_rc_d: 101
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Enable Docker and its container runtime
+  ansible.builtin.systemd:
+    name: '{{ item }}'
+    enabled: true
+    state: started
+  loop: [containerd.service, docker.service]
+
+- name: Wait for the Docker daemon to respond
+  ansible.builtin.command: docker info
+  register: vps_containers_debian_docker_info
+  until: vps_containers_debian_docker_info.rc == 0
+  retries: 12
+  delay: 5
+  changed_when: false
+
+- name: Confirm Docker Compose is available
+  ansible.builtin.command: docker compose version
+  changed_when: false

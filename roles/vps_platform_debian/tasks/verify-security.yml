@@ -1,0 +1,36 @@
+---
+- name: Verify expected security controls
+  ansible.builtin.include_tasks: verify-probes.yml
+  vars:
+    vps_platform_debian_ssh_expected_lines: >-
+      {{ ['passwordauthentication no', 'kbdinteractiveauthentication no', 'authenticationmethods publickey', 'port ' ~ ssh_port]
+         + (['port ' ~ ssh_transition_port] if ssh_transition_port is not none else [])
+         + (['permitrootlogin no'] if not (ssh_permit_root_login | bool) else []) }}
+    vps_platform_debian_probes:
+      - name: SSH service or socket
+        argv: [systemctl, is-active, --quiet, ssh.service, ssh.socket]
+      - name: SSH authentication policy
+        argv: [/usr/sbin/sshd, -T]
+        expected_lines: '{{ vps_platform_debian_ssh_expected_lines }}'
+        enabled: '{{ ssh_hardening_enabled | bool }}'
+      - name: VPS firewall service
+        unit: vps-host-firewall.service
+        enabled: '{{ firewall_enabled | bool }}'
+      - name: Loaded VPS firewall table
+        argv: [nft, list, table, inet, vps_host]
+        enabled: '{{ firewall_enabled | bool }}'
+      - name: APT package list timer
+        unit: apt-daily.timer
+        enabled: '{{ security_updates_enabled | bool }}'
+      - name: APT security upgrade timer
+        unit: apt-daily-upgrade.timer
+        enabled: '{{ security_updates_enabled | bool }}'
+      - name: Fail2ban SSH jail
+        argv: [fail2ban-client, status, sshd]
+        enabled: '{{ fail2ban_enabled | bool }}'
+      - name: AppArmor service
+        unit: apparmor.service
+      - name: AppArmor kernel support
+        argv: [aa-enabled]
+      - name: System journal service
+        unit: systemd-journald.service

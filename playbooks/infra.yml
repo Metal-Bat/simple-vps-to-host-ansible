@@ -1,0 +1,16 @@
+---
+- name: Check the target before installing infrastructure
+  ansible.builtin.import_playbook: preflight.yml
+
+- name: Configure the selected container infrastructure
+  hosts: vps
+  become: true
+  gather_facts: false
+  serial: 1
+  any_errors_fatal: true
+  tasks:
+    - name: Apply firewall rules and install the selected infrastructure
+      ansible.builtin.import_tasks: tasks/operate.yml
+      vars:
+        vps_platform_operation: configure
+        vps_components: [firewall, containers]

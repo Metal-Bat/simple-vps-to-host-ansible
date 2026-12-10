@@ -1,0 +1,69 @@
+---
+- name: Configure the managed VPS firewall
+  when: firewall_enabled | bool
+  block:
+    - name: Keep the current SSH port open
+      ansible.builtin.assert:
+        that:
+          - (ansible_port | default(22) | int) in host_firewall_ssh_ports
+          - ssh_hardening_enabled | bool or host_firewall_ssh_ports == [ansible_port | default(22) | int]
+          - host_firewall_ssh_ports | intersect(firewall_tcp_ports) | length == 0
+        fail_msg: Retain the current SSH port during a port change and keep SSH ports out of firewall_tcp_ports.
+
+    - name: Refuse to manage the firewall while UFW is active # noqa: command-instead-of-module
+      ansible.builtin.command: systemctl is-active ufw.service
+      register: host_firewall_ufw_status
+      changed_when: false
+      failed_when: host_firewall_ufw_status.stdout == 'active'
+      check_mode: false
+
+    - name: Install firewall and address validation tools
+      ansible.builtin.apt:
+        name: [nftables, ipcalc-ng]
+        state: present
+        policy_rc_d: 101
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Verify the current SSH client before activating rules
+      ansible.builtin.import_tasks: check-ssh-peer.yml
+
+    - name: Validate and install the VPS firewall rules
+      ansible.builtin.template:
+        src: firewall.nft.j2
+        dest: /etc/vps-host.nft
+        mode: '0600'
+        validate: /usr/sbin/nft -c -f %s
+      notify: Reload VPS firewall
+
+    - name: Install the VPS firewall service
+      ansible.builtin.copy:
+        src: vps-host-firewall.service
+        dest: /etc/systemd/system/vps-host-firewall.service
+        mode: '0644'
+      notify: Reload VPS firewall
+
+    - name: Enable the firewall and apply changes before updating SSH
+      ansible.builtin.systemd:
+        name: vps-host-firewall
+        daemon_reload: true
+        enabled: true
+        state: started
+
+    - name: Apply pending firewall changes
+      ansible.builtin.meta: flush_handlers
+
+- name: Disable a previously managed VPS firewall
+  when: not (firewall_enabled | bool)
+  block:
+    - name: Check whether this project installed a firewall service
+      ansible.builtin.stat:
+        path: /etc/systemd/system/vps-host-firewall.service
+      register: host_firewall_service
+
+    - name: Stop the VPS firewall and remove its rules from the running system
+      ansible.builtin.systemd:
+        name: vps-host-firewall
+        enabled: false
+        state: stopped
+      when: host_firewall_service.stat.exists

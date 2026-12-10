@@ -1,0 +1,10 @@
+---
+- name: Verify the VPS baseline and security policy
+  hosts: vps
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Run verification for the selected platform
+      ansible.builtin.import_tasks: tasks/operate.yml
+      vars:
+        vps_platform_operation: verify

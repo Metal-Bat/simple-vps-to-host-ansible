@@ -1,0 +1,4 @@
+---
+host_firewall_ssh_ports: >-
+  {{ ([ssh_port | int] + ([ssh_transition_port | int] if ssh_transition_port is not none else []))
+     | unique | list }}

@@ -1,0 +1,22 @@
+---
+- name: Start a fresh per-host verification report
+  ansible.builtin.set_fact:
+    vps_platform_debian_verification_failures: []
+
+- name: Check host and maintenance services
+  ansible.builtin.include_tasks: verify-server.yml
+  when: vps_verification_scope | default('all') in ['all', 'server']
+
+- name: Check host security controls
+  ansible.builtin.include_tasks: verify-security.yml
+  when: vps_verification_scope | default('all') in ['all', 'security']
+
+- name: Report the verification verdict
+  ansible.builtin.assert:
+    that: vps_platform_debian_verification_failures | length == 0
+    success_msg: 'PASS {{ inventory_hostname }} — all selected VPS checks passed.'
+    fail_msg: |-
+      FAIL {{ inventory_hostname }}
+      {% for failure in vps_platform_debian_verification_failures %}
+      - {{ failure }}
+      {% endfor %}

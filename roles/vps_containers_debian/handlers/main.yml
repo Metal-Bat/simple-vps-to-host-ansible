@@ -1,0 +1,6 @@
+---
+- name: Restart the K3s server
+  ansible.builtin.systemd:
+    name: k3s.service
+    daemon_reload: true
+    state: restarted

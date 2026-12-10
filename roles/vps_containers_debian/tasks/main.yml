@@ -1,0 +1,31 @@
+---
+- name: Configure the container runtimes selected in inventory
+  when: (vps_docker_enabled | default(false) | bool) or (vps_k3s_enabled | default(false) | bool)
+  block:
+    - name: Persist IPv4 forwarding for container networking
+      ansible.builtin.copy:
+        dest: /etc/sysctl.d/92-vps-containers.conf
+        owner: root
+        group: root
+        mode: '0644'
+        content: |
+          net.ipv4.ip_forward = 1
+
+    - name: Read current IPv4 forwarding state
+      ansible.builtin.command: sysctl -n net.ipv4.ip_forward
+      register: vps_containers_debian_forwarding
+      changed_when: false
+      check_mode: false
+
+    - name: Enable IPv4 forwarding before starting the runtimes
+      ansible.builtin.command: sysctl -p /etc/sysctl.d/92-vps-containers.conf
+      changed_when: true
+      when: vps_containers_debian_forwarding.stdout != '1'
+
+    - name: Install Docker and Compose
+      ansible.builtin.include_tasks: docker.yml
+      when: vps_docker_enabled | default(false) | bool
+
+    - name: Install a single-node K3s server
+      ansible.builtin.include_tasks: k3s.yml
+      when: vps_k3s_enabled | default(false) | bool

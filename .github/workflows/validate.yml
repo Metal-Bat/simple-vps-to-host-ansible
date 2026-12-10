@@ -1,0 +1,27 @@
+name: Validate Ansible
+
+on:
+  pull_request:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validation:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install uv from PyPI
+        env:
+          PIPX_HOME: ${{ runner.temp }}/vps-pipx
+          PIPX_BIN_DIR: ${{ runner.temp }}/vps-tools
+        run: |
+          pipx install uv==0.13.13
+          echo "$PIPX_BIN_DIR" >> "$GITHUB_PATH"
+      - uses: jdx/mise-action@v5
+        with:
+          version: 2026.12.5
+      - name: Lint and validate the Ansible configuration
+        run: mise run check

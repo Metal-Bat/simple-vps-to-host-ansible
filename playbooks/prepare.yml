@@ -1,0 +1,11 @@
+---
+- name: Prepare the selected platform for Ansible
+  hosts: vps
+  become: true
+  gather_facts: false
+  any_errors_fatal: true
+  tasks:
+    - name: Install the platform prerequisites
+      ansible.builtin.import_tasks: tasks/operate.yml
+      vars:
+        vps_platform_operation: prepare

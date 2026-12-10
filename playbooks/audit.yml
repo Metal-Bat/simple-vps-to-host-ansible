@@ -1,0 +1,11 @@
+---
+- name: Run the configured host audit
+  hosts: vps
+  become: true
+  gather_facts: false
+  serial: 1
+  tasks:
+    - name: Run the audit operation for the selected platform
+      ansible.builtin.import_tasks: tasks/operate.yml
+      vars:
+        vps_platform_operation: audit

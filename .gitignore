@@ -1,0 +1,10 @@
+*.retry
+.local/
+.venv/
+__pycache__/
+*.pem
+*.key
+
+/hosts
+/hosts-lab
+/.ansible/

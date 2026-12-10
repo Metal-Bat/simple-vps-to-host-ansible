@@ -1,0 +1,95 @@
+---
+- name: Keep the current Ansible port during SSH changes
+  ansible.builtin.assert:
+    that:
+      - security_current_ssh_port == ssh_port | int or (ssh_transition_port is not none and security_current_ssh_port == ssh_transition_port | int)
+    fail_msg: Set ssh_transition_port to the current connection port until the new SSH port has been verified.
+  vars:
+    security_current_ssh_port: '{{ ansible_port | default(22) | int }}'
+  when: ssh_hardening_enabled | bool
+
+- name: Verify current login before disabling root SSH
+  when: ssh_hardening_enabled | bool and not (ssh_permit_root_login | bool)
+  block:
+    - name: Identify the SSH login without privilege escalation
+      ansible.builtin.command: id -un
+      become: false
+      register: security_ssh_user
+      changed_when: false
+      check_mode: false
+
+    - name: Require a working non-root SSH connection
+      ansible.builtin.assert:
+        that: security_ssh_user.stdout != 'root'
+        fail_msg: Test your non-root administrator with sudo, then connect as that user before disabling root login.
+
+- name: Verify SSH is not socket-activated before custom port migration # noqa: command-instead-of-module
+  ansible.builtin.command: systemctl is-active ssh.socket
+  register: security_ssh_socket
+  changed_when: false
+  failed_when: security_ssh_socket.stdout == 'active' and (ssh_port | int != 22 or ssh_transition_port is not none)
+  when: ssh_hardening_enabled | bool
+- name: Read previous managed SSH config
+  ansible.builtin.stat:
+    path: /etc/ssh/sshd_config.d/00-vps-host.conf
+  register: security_previous_ssh
+  when: ssh_hardening_enabled | bool
+- name: Save previous SSH configuration for rollback on validation failure
+  ansible.builtin.slurp:
+    src: /etc/ssh/sshd_config.d/00-vps-host.conf
+  register: security_ssh_backup
+  when: ssh_hardening_enabled | bool and security_previous_ssh.stat.exists
+- name: Validate and activate SSH configuration
+  when: ssh_hardening_enabled | bool
+  block:
+    - name: Render key-only SSH configuration
+      ansible.builtin.template:
+        src: sshd.conf.j2
+        dest: /etc/ssh/sshd_config.d/00-vps-host.conf
+        mode: '0644'
+        validate: /usr/sbin/sshd -t -f %s
+      register: security_ssh_config
+    - name: Validate complete SSH config
+      ansible.builtin.command: /usr/sbin/sshd -t
+      changed_when: false
+    - name: Read effective SSH configuration
+      ansible.builtin.command: /usr/sbin/sshd -T
+      register: security_effective_ssh
+      changed_when: false
+    - name: Ensure configured ports and authentication actually take effect
+      ansible.builtin.assert:
+        that:
+          - security_effective_ports == (security_expected_ports | unique | sort)
+          - "'passwordauthentication no' in security_effective_ssh.stdout_lines"
+          - "'kbdinteractiveauthentication no' in security_effective_ssh.stdout_lines"
+          - "'authenticationmethods publickey' in security_effective_ssh.stdout_lines"
+          - ssh_permit_root_login | bool or 'permitrootlogin no' in security_effective_ssh.stdout_lines
+        fail_msg: >-
+          Existing sshd configuration conflicts with the intended policy.
+          Expected port directives {{ security_expected_ports | unique | sort }},
+          found {{ security_effective_ports }}.
+          Review Port and authentication directives in sshd_config and its included files.
+      vars:
+        security_effective_ports: "{{ security_effective_ssh.stdout_lines | select('match', '(?i)^port ') | map('lower') | unique | sort }}"
+        security_expected_ports: "{{ ['port ' ~ ssh_port] + (['port ' ~ ssh_transition_port] if ssh_transition_port is not none else []) }}"
+    # Keep reload inside the rescue block so a failure restores the previous file.
+    - name: Reload SSH without terminating established sessions # noqa: no-handler
+      ansible.builtin.systemd:
+        name: ssh
+        state: reloaded
+      when: security_ssh_config.changed
+  rescue:
+    - name: Restore old managed SSH configuration
+      ansible.builtin.copy:
+        dest: /etc/ssh/sshd_config.d/00-vps-host.conf
+        content: '{{ security_ssh_backup.content | b64decode }}'
+        mode: '0644'
+      when: security_previous_ssh.stat.exists
+    - name: Remove newly added SSH drop-in if no previous file
+      ansible.builtin.file:
+        path: /etc/ssh/sshd_config.d/00-vps-host.conf
+        state: absent
+      when: not security_previous_ssh.stat.exists
+    - name: Abort and preserve recovery access
+      ansible.builtin.fail:
+        msg: SSH configuration validation or reload failed. Previous drop-in restored. Keep current session open and inspect sshd and firewall.

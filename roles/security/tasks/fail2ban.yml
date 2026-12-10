@@ -1,0 +1,31 @@
+---
+- name: Configure SSH Fail2ban jail using nftables
+  ansible.builtin.copy:
+    dest: /etc/fail2ban/jail.d/99-vps-sshd.local
+    mode: '0644'
+    content: |
+      [sshd]
+      enabled = {{ 'true' if fail2ban_enabled | bool else 'false' }}
+      backend = systemd
+      banaction = nftables-multiport
+      port = {{ ssh_port }}{{ (',' ~ ssh_transition_port) if ssh_transition_port is not none else '' }}
+      maxretry = 5
+      findtime = 10m
+      bantime = 1h
+      ignoreip = {{ security_fail2ban_ignore_ranges | reject('equalto', '') | join(' ') }}
+  vars:
+    security_fail2ban_ignore_ranges:
+      - 127.0.0.1/8
+      - ::1
+      - "{{ ssh_allowed_cidr if ssh_allowed_cidr != '0.0.0.0/0' else '' }}"
+      - "{{ ssh_allowed_ipv6_cidr if ssh_allowed_ipv6_cidr != '::/0' else '' }}"
+  register: security_fail2ban_config
+- name: Validate Fail2ban configuration
+  ansible.builtin.command: fail2ban-client -t
+  changed_when: false
+  when: fail2ban_enabled | bool
+- name: Manage Fail2ban service
+  ansible.builtin.systemd:
+    name: fail2ban
+    enabled: '{{ fail2ban_enabled | bool }}'
+    state: "{{ ('restarted' if security_fail2ban_config.changed else 'started') if fail2ban_enabled | bool else 'stopped' }}"

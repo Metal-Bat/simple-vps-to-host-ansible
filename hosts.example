@@ -1,0 +1,93 @@
+---
+vps:
+  hosts:
+    vps-01:
+      ansible_host: 192.0.2.10
+      ansible_user: deploy
+      ansible_port: 22
+
+  vars:
+    # Expected distribution and release. A host entry can override these.
+    vps_distribution: Debian
+    vps_distribution_major_version: "13"
+
+    # SSH and administrator
+    ansible_user: root
+    ansible_ssh_private_key_file: ~/.ssh/id_ed25519
+    ssh_hardening_enabled: true
+    ssh_port: 22
+
+    # Set this to the old port during an SSH port migration.
+    ssh_transition_port: null
+    ssh_permit_root_login: true
+    fail2ban_enabled: true
+
+    # Use the management CIDR your VPS sees for the SSH client.
+    ssh_allowed_cidr: '0.0.0.0/0'
+    ssh_allowed_ipv6_cidr: ''
+    vps_admin_user: ''
+    vps_admin_public_key_file: ''
+
+    # Firewall and updates
+    firewall_enabled: true
+    firewall_tcp_ports: [] # Example: [80, 443]
+    security_updates_enabled: true
+
+    # Host tools
+    vps_timezone: UTC
+    vps_admin_tools_enabled: true
+    vps_admin_packages:
+      - btop
+      - ncdu
+      - lnav
+      - tmux
+      - bat
+      - fd-find
+      - ripgrep
+      - fzf
+      - duf
+      - iotop
+      - sysstat
+      - lsof
+      - mtr-tiny
+      - jq
+      - git
+      - vim-tiny
+      - bash-completion
+      - tree
+      - dnsutils
+    vps_smartmontools_enabled: false
+    vps_fstrim_enabled: false
+
+    # Container runtimes. Enable either or both for a dedicated infrastructure host.
+    vps_docker_enabled: false
+    vps_k3s_enabled: false
+    vps_k3s_version: 'v1.35.11+k3s1'
+    vps_k3s_disable: [traefik, servicelb]
+
+    # Scheduled maintenance
+    vps_maintenance_enabled: true
+    vps_health_enabled: true
+    vps_health_interval: 15min
+    vps_audit_enabled: true
+    vps_auditd_enabled: false
+    vps_audit_calendar: 'Sun *-*-* 04:15:00'
+
+    # Encrypted configuration backup. Run playbooks/backup-setup.yml to initialize it.
+    vps_backup_enabled: false
+    vps_backup_config_dir: /etc/vps-maintenance
+    # Local to the VPS by default. For off-host backups, set a Restic backend URL.
+    vps_backup_repository: /var/backups/restic
+    # Defaults to the VPS hostname. Set a unique ID if hosts share a repository and hostname.
+    # vps_backup_host_id: vps-01
+    vps_backup_calendar: '*-*-* 03:15:00'
+    # Verification fails if scheduled backups are older than this.
+    vps_backup_max_age_hours: 36
+    vps_backup_check_calendar: 'Sat *-*-* 05:15:00'
+
+    # Opt in after reviewing which snapshots the policy would remove.
+    vps_backup_retention_enabled: false
+    vps_backup_retention_calendar: 'Sun *-*-* 07:15:00'
+    vps_backup_keep_daily: 7
+    vps_backup_keep_weekly: 4
+    vps_backup_keep_monthly: 6

@@ -1,0 +1,11 @@
+---
+- name: Verify the VPS baseline and maintenance status
+  hosts: vps
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Run the verify-server operation for the selected platform
+      ansible.builtin.import_tasks: tasks/operate.yml
+      vars:
+        vps_platform_operation: verify
+        vps_verification_scope: server

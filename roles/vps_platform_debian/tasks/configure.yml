@@ -1,0 +1,14 @@
+---
+- name: Apply the selected Debian components
+  ansible.builtin.include_role:
+    name: '{{ vps_platform_debian_roles[vps_component] }}'
+  loop: '{{ vps_components }}'
+  loop_control:
+    loop_var: vps_component
+  vars:
+    vps_platform_debian_roles:
+      baseline: vps_baseline
+      firewall: host_firewall
+      security: security
+      maintenance: vps_maintenance
+      containers: vps_containers_debian

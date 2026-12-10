@@ -1,0 +1,12 @@
+---
+- name: Configure VPS maintenance
+  hosts: vps
+  become: true
+  gather_facts: false
+  serial: 1
+  tasks:
+    - name: Configure maintenance for the selected platform
+      ansible.builtin.import_tasks: tasks/operate.yml
+      vars:
+        vps_platform_operation: configure
+        vps_components: [maintenance]

@@ -1,0 +1,14 @@
+[Unit]
+Description=Schedule VPS {{ item.description }}
+[Timer]
+{% if item.interval is defined %}
+OnBootSec=2min
+OnUnitActiveSec={{ item.interval }}
+AccuracySec=30s
+{% else %}
+OnCalendar={{ item.calendar }}
+RandomizedDelaySec=15min
+Persistent=true
+{% endif %}
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,16 @@
+---
+- name: Install host security tools
+  ansible.builtin.apt:
+    name: [openssh-server, unattended-upgrades, fail2ban, python3-systemd, apparmor, apparmor-utils]
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Configure operating system security
+  ansible.builtin.import_tasks: system.yml
+
+- name: Configure and validate SSH access
+  ansible.builtin.import_tasks: ssh.yml
+
+- name: Configure SSH login rate protection
+  ansible.builtin.import_tasks: fail2ban.yml

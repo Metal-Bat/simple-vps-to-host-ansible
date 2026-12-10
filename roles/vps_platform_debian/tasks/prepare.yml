@@ -1,0 +1,16 @@
+---
+- name: Check the target release and install the system Python interpreter if missing
+  ansible.builtin.raw: |
+    set -eu
+    . /etc/os-release
+    if [ "${ID:-}" != debian ] || [ "${VERSION_ID:-}" != {{ vps_platform_release | quote }} ]; then
+        printf 'Expected Debian %s, found %s %s\n' {{ vps_platform_release | quote }} "${ID:-unknown}" "${VERSION_ID:-unknown}" >&2
+        exit 1
+    fi
+    if ! test -x /usr/bin/python3; then
+        apt-get update
+        apt-get install -y python3
+        echo VPS_PYTHON_INSTALLED
+    fi
+  register: vps_platform_debian_python_install
+  changed_when: "'VPS_PYTHON_INSTALLED' in vps_platform_debian_python_install.stdout"

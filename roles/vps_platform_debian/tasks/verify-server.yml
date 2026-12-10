@@ -1,0 +1,79 @@
+---
+- name: Verify expected host services, timers, and runtimes
+  ansible.builtin.include_tasks: verify-probes.yml
+  vars:
+    vps_platform_debian_backups: '{{ vps_maintenance_enabled | bool and vps_backup_enabled | bool }}'
+    vps_platform_debian_probes:
+      - name: Chrony service
+        unit: chrony.service
+      - name: Log rotation timer
+        unit: logrotate.timer
+      - name: VPS health timer
+        unit: vps-health.timer
+        enabled: '{{ vps_maintenance_enabled | bool and vps_health_enabled | bool }}'
+      - name: Lynis audit timer
+        unit: vps-audit.timer
+        enabled: '{{ vps_maintenance_enabled | bool and vps_audit_enabled | bool }}'
+      - name: Kernel audit service
+        unit: auditd.service
+        enabled: '{{ vps_auditd_enabled | bool }}'
+      - name: Filesystem trim timer
+        unit: fstrim.timer
+        enabled: '{{ vps_fstrim_enabled | bool }}'
+      - name: Restic backup timer
+        unit: vps-backup.timer
+        enabled: '{{ vps_platform_debian_backups }}'
+      - name: Restic repository check timer
+        unit: vps-backup-check.timer
+        enabled: '{{ vps_platform_debian_backups }}'
+      - name: Restic retention timer
+        unit: vps-backup-retention.timer
+        enabled: '{{ vps_platform_debian_backups and vps_backup_retention_enabled | default(false) | bool }}'
+      - name: Docker engine
+        unit: docker.service
+        enabled: '{{ vps_docker_enabled | default(false) | bool }}'
+      - name: Containerd service
+        unit: containerd.service
+        enabled: '{{ vps_docker_enabled | default(false) | bool }}'
+      - name: Docker daemon responds
+        argv: [docker, info]
+        enabled: '{{ vps_docker_enabled | default(false) | bool }}'
+      - name: Docker Compose
+        argv: [docker, compose, version]
+        enabled: '{{ vps_docker_enabled | default(false) | bool }}'
+      - name: K3s service
+        unit: k3s.service
+        enabled: '{{ vps_k3s_enabled | default(false) | bool }}'
+      - name: K3s node readiness
+        argv:
+          - /usr/local/bin/k3s
+          - kubectl
+          - --kubeconfig=/etc/rancher/k3s/k3s.yaml
+          - wait
+          - --for=condition=Ready
+          - nodes
+          - --all
+          - --timeout=30s
+        enabled: '{{ vps_k3s_enabled | default(false) | bool }}'
+
+- name: Verify age of the last successful backup
+  when: vps_maintenance_enabled | bool and vps_backup_enabled | bool
+  vars:
+    vps_platform_debian_backup_max_age: '{{ vps_backup_max_age_hours | default(36) | int }}'
+  block:
+    - name: Read the backup success marker
+      ansible.builtin.stat:
+        path: /var/lib/vps-maintenance/last-backup-success
+      register: vps_platform_debian_backup_success
+
+    - name: Record a missing or stale backup
+      ansible.builtin.set_fact:
+        vps_platform_debian_verification_failures: >-
+          {{ vps_platform_debian_verification_failures + [vps_platform_debian_backup_failure] }}
+      vars:
+        vps_platform_debian_backup_failure: >-
+          Restic backup — no successful backup recorded in the last {{ vps_platform_debian_backup_max_age }} hours.
+      when: >-
+        not vps_platform_debian_backup_success.stat.exists or
+        (ansible_facts.date_time.epoch | int) - (vps_platform_debian_backup_success.stat.mtime | int) >
+        vps_platform_debian_backup_max_age * 3600

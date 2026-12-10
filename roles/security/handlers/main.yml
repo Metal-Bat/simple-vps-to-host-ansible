@@ -1,0 +1,5 @@
+---
+- name: Restart the system journal
+  ansible.builtin.systemd:
+    name: systemd-journald
+    state: restarted
