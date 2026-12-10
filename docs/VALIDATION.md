@@ -1,6 +1,6 @@
 # Validate changes
 
-Run the controller checks from the repository root. [Mise](https://mise.jdx.dev/) uses the existing `uv` on your `PATH` to install the pinned Ansible Core and ansible-lint versions from PyPI. Install [uv](https://docs.astral.sh/uv/getting-started/installation/) first if `uv --version` fails. uv can reuse an installed Python 3.13 or newer and can provision a compatible interpreter if needed. CI installs uv from PyPI before running the same Mise tasks. [Mise PyPI backend](https://mise.jdx.dev/dev-tools/backends/pypi.html)
+Run the controller checks from the repository root. [Mise](https://mise.jdx.dev/) uses the existing `uv` on your `PATH` to install the pinned Ansible Core and ansible-lint versions from PyPI. Install [uv](https://docs.astral.sh/uv/getting-started/installation/) first if `uv --version` fails. uv uses Python 3.14 for both tools and can download it if needed. CI installs uv from PyPI before running the same Mise tasks. [Mise PyPI backend](https://mise.jdx.dev/dev-tools/backends/pypi.html)
 
 ```sh
 uv --version
@@ -8,6 +8,8 @@ mise trust
 mise install
 mise run check
 ```
+
+If Mise previously installed these tools with a different Python version, run `mise install --force pypi:ansible-core pypi:ansible-lint` to rebuild their environments.
 
 `mise run lint` runs ansible-lint on the playbooks, roles, and checks. `mise run check` also loads the example inventory and validates its settings and platform on the controller. CI runs the same task. Neither task needs a VPS or a local `hosts` file.
 
